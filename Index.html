@@ -1,1 +1,496 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0B1120" />
+  <title>FaunaCount AI — Contador de Animales</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { margin: 0; background: #0B1120; color: #F9FAFB; }
+    .app { max-width: 540px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; padding-bottom: 76px; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #0F172A; border-bottom: 1px solid #1F2937; position: sticky; top: 0; z-index: 20; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-title { font-size: 17px; font-weight: 800; line-height: 1.2; }
+    .brand-sub { font-size: 11px; color: #9CA3AF; }
+    .pill { font-size: 11px; font-weight: 800; padding: 5px 10px; border-radius: 999px; background: #1F2937; color: #FBBF24; white-space: nowrap; }
+    .pill.ready { background: #064E3B; color: #A7F3D0; }
+    .pill.error { background: #7F1D1D; color: #FECACA; }
+    main { padding: 14px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+    .viewport { position: relative; width: 100%; aspect-ratio: 4/3; max-height: 420px; background: #020617; border-radius: 16px; overflow: hidden; border: 1px solid #1F2937; }
+    .viewport video, .viewport img, .viewport canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .viewport canvas { pointer-events: none; }
+    .hud { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; background: rgba(11,17,32,0.8); padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; z-index: 5; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #EF4444; }
+    .dot.paused { background: #F59E0B; }
+    .placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; gap: 8px; color: #9CA3AF; font-size: 13px; }
+    .placeholder strong { color: #F3F4F6; font-size: 15px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, .file-btn { flex: 1; min-width: 110px; padding: 11px 10px; border-radius: 12px; border: 1px solid #374151; background: #1F2937; color: #F9FAFB; font-weight: 700; font-size: 13px; text-align: center; cursor: pointer; }
+    button.primary, .file-btn.primary { background: #10B981; color: #0B1120; border-color: transparent; font-weight: 800; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .card { background: #111827; border: 1px solid #1F2937; border-radius: 16px; padding: 14px; }
+    .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .caption { font-size: 11px; color: #9CA3AF; font-weight: 700; letter-spacing: 0.6px; }
+    .total { font-size: 38px; font-weight: 800; color: #10B981; line-height: 1.1; }
+    .meta-txt { font-size: 12px; color: #93C5FD; font-weight: 600; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; background: #0B1120; border: 1px solid #374151; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
+    .chip-num { padding: 1px 7px; border-radius: 999px; color: #0B1120; font-weight: 800; font-size: 11px; }
+    .slider-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: #D1D5DB; }
+    .slider-row input { flex: 1; accent-color: #10B981; }
+    .species-scroll { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-top: 8px; }
+    .sp-btn { flex: 0 0 auto; min-width: auto; padding: 5px 10px; border-radius: 999px; font-size: 12px; background: #0B1120; border: 1px solid #374151; color: #9CA3AF; }
+    .sp-btn.on { background: #1E293B; border-color: #10B981; color: #F9FAFB; }
+    .stats3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+    .stat-box { background: #111827; border: 1px solid #1F2937; border-radius: 12px; padding: 10px; }
+    .stat-val { font-size: 20px; font-weight: 800; color: #38BDF8; }
+    .hist-item { background: #111827; border: 1px solid #1F2937; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+    nav { position: fixed; bottom: 0; left: 0; right: 0; background: #0F172A; border-top: 1px solid #1F2937; z-index: 30; }
+    nav .inner { max-width: 540px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px; }
+    nav button { min-width: auto; border: none; background: transparent; color: #9CA3AF; padding: 6px 4px; font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 2px; border-radius: 10px; }
+    nav button.active { background: #1E293B; color: #10B981; font-weight: 800; }
+    .hidden { display: none !important; }
+    .overlay-msg { position: absolute; inset: 0; background: rgba(11,17,32,0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 13px; font-weight: 700; z-index: 10; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <span style="font-size:26px">🐾</span>
+        <div>
+          <div class="brand-title">FaunaCount AI</div>
+          <div class="brand-sub">IA Real 100% en tu celular</div>
+        </div>
+      </div>
+      <span id="statusPill" class="pill">Cargando IA...</span>
+    </header>
 
+    <main id="mainArea">
+      <div id="mediaSection" class="viewport">
+        <video id="camVideo" autoplay playsinline muted class="hidden"></video>
+        <img id="photoImg" class="hidden" alt="Foto analizada" />
+        <video id="fileVideo" controls playsinline class="hidden"></video>
+        <canvas id="overlay"></canvas>
+        <div id="liveHud" class="hud hidden"><span id="liveDot" class="dot"></span><span id="liveText">EN VIVO</span></div>
+        <div id="placeholder" class="placeholder">
+          <span style="font-size:40px">🐾</span>
+          <strong id="phTitle">Cargando modelo de Inteligencia Artificial...</strong>
+          <span id="phSub">Solo tarda unos segundos la primera vez.</span>
+        </div>
+        <div id="busyOverlay" class="overlay-msg hidden"><span id="busyText">Analizando...</span></div>
+      </div>
+
+      <div id="controlsRow" class="row"></div>
+
+      <div id="videoStats" class="stats3 hidden">
+        <div class="stat-box"><div class="caption">PICO MÁX.</div><div id="statPeak" class="stat-val">0</div></div>
+        <div class="stat-box"><div class="caption">PROMEDIO</div><div id="statAvg" class="stat-val">0</div></div>
+        <div class="stat-box"><div class="caption">CUADROS</div><div id="statFrames" class="stat-val">0</div></div>
+      </div>
+
+      <div id="filterCard" class="card">
+        <div class="slider-row">
+          <span>Precisión mín.: <strong id="threshVal">45%</strong></span>
+          <input id="threshSlider" type="range" min="25" max="80" step="5" value="45" />
+        </div>
+        <div id="speciesRow" class="species-scroll"></div>
+      </div>
+
+      <div id="summaryCard" class="card">
+        <div class="card-top">
+          <div>
+            <div class="caption">ANIMALES DETECTADOS</div>
+            <div style="display:flex;align-items:baseline;gap:10px">
+              <div id="totalCount" class="total">0</div>
+              <span id="extraMeta" class="meta-txt"></span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+            <span id="latencyTxt" style="font-size:11px;color:#6B7280"></span>
+            <button id="saveBtn" class="primary" style="flex:0;padding:8px 12px;font-size:12px">Guardar conteo</button>
+          </div>
+        </div>
+        <div id="speciesChips" class="chips">
+          <span style="font-size:12px;color:#6B7280">Apunta a un animal o sube una foto/video.</span>
+        </div>
+      </div>
+
+      <div id="historySection" class="hidden" style="display:flex;flex-direction:column;gap:10px"></div>
+    </main>
+
+    <nav>
+      <div class="inner">
+        <button id="tab-live" class="active" onclick="setMode('live')"><span style="font-size:18px">📹</span>En Vivo</button>
+        <button id="tab-photo" onclick="setMode('photo')"><span style="font-size:18px">🖼️</span>Foto</button>
+        <button id="tab-video" onclick="setMode('video')"><span style="font-size:18px">🎬</span>Video</button>
+        <button id="tab-history" onclick="setMode('history')"><span style="font-size:18px">📋</span><span id="histTabTxt">Historial</span></button>
+      </div>
+    </nav>
+  </div>
+
+  <script>
+    const ANIMALS = {
+      bird: { label: 'Ave', plural: 'Aves', emoji: '🐦', color: '#38BDF8' },
+      cat: { label: 'Gato', plural: 'Gatos', emoji: '🐱', color: '#F472B6' },
+      dog: { label: 'Perro', plural: 'Perros', emoji: '🐶', color: '#FBBF24' },
+      horse: { label: 'Caballo', plural: 'Caballos', emoji: '🐴', color: '#FB923C' },
+      sheep: { label: 'Oveja', plural: 'Ovejas', emoji: '🐑', color: '#E2E8F0' },
+      cow: { label: 'Vaca', plural: 'Vacas', emoji: '🐄', color: '#34D399' },
+      elephant: { label: 'Elefante', plural: 'Elefantes', emoji: '🐘', color: '#A78BFA' },
+      bear: { label: 'Oso', plural: 'Osos', emoji: '🐻', color: '#D97706' },
+      zebra: { label: 'Cebra', plural: 'Cebras', emoji: '🦓', color: '#60A5FA' },
+      giraffe: { label: 'Jirafa', plural: 'Jirafas', emoji: '🦒', color: '#FACC15' },
+    };
+
+    const STORAGE_KEY = 'faunacount_history_v1';
+    let model = null;
+    let mode = 'live';
+    let stream = null;
+    let facing = 'environment';
+    let paused = false;
+    let loopTimer = null;
+    let minScore = 0.45;
+    let enabledSpecies = new Set(Object.keys(ANIMALS));
+    let peakCount = 0;
+    let lastSummary = { total: 0, counts: {}, inferenceMs: 0 };
+    let scanningVideo = false;
+    let history = [];
+    try { history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch {}
+
+    const camVideo = document.getElementById('camVideo');
+    const photoImg = document.getElementById('photoImg');
+    const fileVideo = document.getElementById('fileVideo');
+    const canvas = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    const statusPill = document.getElementById('statusPill');
+    const placeholder = document.getElementById('placeholder');
+    const liveHud = document.getElementById('liveHud');
+    const busyOverlay = document.getElementById('busyOverlay');
+
+    function renderSpeciesFilters() {
+      const row = document.getElementById('speciesRow');
+      row.innerHTML = Object.entries(ANIMALS).map(([k, m]) => {
+        const on = enabledSpecies.has(k);
+        return `<button class="sp-btn ${on ? 'on' : ''}" onclick="toggleSpecies('${k}')">${m.emoji} ${m.label}</button>`;
+      }).join('');
+    }
+
+    window.toggleSpecies = (k) => {
+      if (enabledSpecies.has(k)) {
+        if (enabledSpecies.size > 1) enabledSpecies.delete(k);
+      } else {
+        enabledSpecies.add(k);
+      }
+      renderSpeciesFilters();
+      if (mode === 'photo' && photoImg.src && !photoImg.classList.contains('hidden')) analyzePhoto();
+    };
+
+    document.getElementById('threshSlider').oninput = (e) => {
+      minScore = Number(e.target.value) / 100;
+      document.getElementById('threshVal').textContent = e.target.value + '%';
+      if (mode === 'photo' && photoImg.src && !photoImg.classList.contains('hidden')) analyzePhoto();
+    };
+
+    function updateHistBadge() {
+      document.getElementById('histTabTxt').textContent = history.length ? `Historial (${history.length})` : 'Historial';
+    }
+
+    document.getElementById('saveBtn').onclick = () => {
+      const modeNames = { live: '📹 En Vivo', photo: '🖼️ Foto', video: '🎬 Video' };
+      history.unshift({
+        id: Date.now(),
+        time: new Date().toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }),
+        mode: modeNames[mode] || 'Conteo',
+        total: lastSummary.total,
+        peak: peakCount,
+        counts: lastSummary.counts,
+      });
+      history = history.slice(0, 100);
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(history)); } catch {}
+      updateHistBadge();
+      const btn = document.getElementById('saveBtn');
+      btn.textContent = '✓ Guardado';
+      setTimeout(() => { btn.textContent = 'Guardar conteo'; }, 1500);
+    };
+
+    function stopLoops() {
+      if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
+      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    }
+
+    function clearOverlay() {
+      canvas.width = canvas.clientWidth || 400;
+      canvas.height = canvas.clientHeight || 300;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function renderDetections(preds, srcW, srcH, ms) {
+      canvas.width = canvas.clientWidth || 400;
+      canvas.height = canvas.clientHeight || 300;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const scale = Math.min(canvas.width / srcW, canvas.height / srcH);
+      const ox = (canvas.width - srcW * scale) / 2;
+      const oy = (canvas.height - srcH * scale) / 2;
+
+      const animals = preds.filter((p) => p.class in ANIMALS && p.score >= minScore && enabledSpecies.has(p.class));
+      const counts = {};
+
+      animals.forEach((p) => {
+        const m = ANIMALS[p.class];
+        counts[p.class] = (counts[p.class] || 0) + 1;
+        const [x, y, w, h] = p.bbox;
+        const rx = ox + x * scale, ry = oy + y * scale, rw = w * scale, rh = h * scale;
+        ctx.strokeStyle = m.color;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(rx, ry, rw, rh);
+        const label = `${m.emoji} ${m.label} ${Math.round(p.score * 100)}%`;
+        ctx.font = 'bold 12px sans-serif';
+        const tw = ctx.measureText(label).width + 10;
+        const ty = ry < 22 ? ry + 2 : ry - 22;
+        ctx.fillStyle = m.color;
+        ctx.fillRect(rx, ty, tw, 20);
+        ctx.fillStyle = '#0B1120';
+        ctx.fillText(label, rx + 5, ty + 14);
+      });
+
+      lastSummary = { total: animals.length, counts, inferenceMs: ms };
+      if (animals.length > peakCount) peakCount = animals.length;
+
+      document.getElementById('totalCount').textContent = animals.length;
+      document.getElementById('latencyTxt').textContent = `${ms} ms`;
+      document.getElementById('extraMeta').textContent = peakCount > 0 && mode === 'live' ? `Pico: ${peakCount}` : '';
+
+      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      document.getElementById('speciesChips').innerHTML = entries.length
+        ? entries.map(([k, n]) => {
+            const m = ANIMALS[k];
+            return `<span class="chip" style="border-color:${m.color}">${m.emoji} ${n === 1 ? m.label : m.plural} <span class="chip-num" style="background:${m.color}">${n}</span></span>`;
+          }).join('')
+        : '<span style="font-size:12px;color:#6B7280">No se detectan animales sobre el umbral actual.</span>';
+      return lastSummary;
+    }
+
+    async function startCamera() {
+      stopLoops();
+      peakCount = 0;
+      placeholder.classList.add('hidden');
+      camVideo.classList.remove('hidden');
+      liveHud.classList.remove('hidden');
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('Tu navegador requiere HTTPS para activar la cámara.');
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        camVideo.srcObject = stream;
+        await camVideo.play();
+        const tick = async () => {
+          if (mode !== 'live') return;
+          if (model && !paused && camVideo.readyState >= 2 && camVideo.videoWidth > 0) {
+            const t0 = performance.now();
+            const preds = await model.detect(camVideo, 30, minScore);
+            renderDetections(preds, camVideo.videoWidth, camVideo.videoHeight, Math.round(performance.now() - t0));
+          }
+          loopTimer = setTimeout(tick, 180);
+        };
+        tick();
+      } catch (err) {
+        camVideo.classList.add('hidden');
+        liveHud.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+        document.getElementById('phTitle').textContent = 'No se pudo abrir la cámara';
+        document.getElementById('phSub').textContent = err.message;
+      }
+    }
+
+    async function analyzePhoto() {
+      if (!model || !photoImg.naturalWidth) return;
+      busyOverlay.classList.remove('hidden');
+      document.getElementById('busyText').textContent = 'Contando animales...';
+      try {
+        const t0 = performance.now();
+        const preds = await model.detect(photoImg, 30, minScore);
+        renderDetections(preds, photoImg.naturalWidth, photoImg.naturalHeight, Math.round(performance.now() - t0));
+      } finally {
+        busyOverlay.classList.add('hidden');
+      }
+    }
+
+    window.onPhotoPicked = (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      placeholder.classList.add('hidden');
+      photoImg.classList.remove('hidden');
+      photoImg.onload = () => analyzePhoto();
+      photoImg.src = URL.createObjectURL(f);
+    };
+
+    window.onVideoPicked = (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      placeholder.classList.add('hidden');
+      fileVideo.classList.remove('hidden');
+      document.getElementById('videoStats').classList.add('hidden');
+      fileVideo.src = URL.createObjectURL(f);
+      renderVideoControls(true);
+      const tick = async () => {
+        if (mode !== 'video') return;
+        if (model && !scanningVideo && !fileVideo.paused && !fileVideo.ended && fileVideo.readyState >= 2) {
+          const t0 = performance.now();
+          const preds = await model.detect(fileVideo, 30, minScore);
+          renderDetections(preds, fileVideo.videoWidth, fileVideo.videoHeight, Math.round(performance.now() - t0));
+        }
+        loopTimer = setTimeout(tick, 220);
+      };
+      tick();
+    };
+
+    window.scanFullVideo = async () => {
+      if (!model || !fileVideo.duration || scanningVideo) return;
+      scanningVideo = true;
+      fileVideo.pause();
+      busyOverlay.classList.remove('hidden');
+      const duration = fileVideo.duration;
+      const samples = Math.min(20, Math.max(6, Math.ceil(duration * 1.5)));
+      let sum = 0, peak = 0;
+
+      const seekTo = (t) => new Promise((res) => {
+        fileVideo.addEventListener('seeked', () => res(), { once: true });
+        fileVideo.currentTime = Math.min(duration - 0.05, Math.max(0, t));
+      });
+
+      try {
+        for (let i = 0; i < samples; i++) {
+          document.getElementById('busyText').textContent = `Analizando video... ${Math.round(((i + 1) / samples) * 100)}%`;
+          await seekTo((duration * i) / Math.max(1, samples - 1));
+          const t0 = performance.now();
+          const preds = await model.detect(fileVideo, 30, minScore);
+          const s = renderDetections(preds, fileVideo.videoWidth, fileVideo.videoHeight, Math.round(performance.now() - t0));
+          sum += s.total;
+          if (s.total > peak) peak = s.total;
+        }
+        document.getElementById('statPeak').textContent = peak;
+        document.getElementById('statAvg').textContent = (sum / samples).toFixed(1);
+        document.getElementById('statFrames').textContent = samples;
+        document.getElementById('videoStats').classList.remove('hidden');
+      } finally {
+        scanningVideo = false;
+        busyOverlay.classList.add('hidden');
+      }
+    };
+
+    function renderVideoControls(hasVideo) {
+      document.getElementById('controlsRow').innerHTML = `
+        <label class="file-btn primary">🎬 Seleccionar video<input type="file" accept="video/*" style="display:none" onchange="onVideoPicked(event)"></label>
+        ${hasVideo ? '<button onclick="scanFullVideo()">⚡ Analizar completo</button>' : ''}
+      `;
+    }
+
+    function renderHistory() {
+      const box = document.getElementById('historySection');
+      if (!history.length) {
+        box.innerHTML = `<div class="card" style="text-align:center;padding:32px;color:#9CA3AF"><div style="font-size:40px">📋</div><strong style="color:#F3F4F6;display:block;margin:6px 0">Sin conteos guardados</strong>Pulsa "Guardar conteo" en En Vivo, Foto o Video.</div>`;
+        return;
+      }
+      box.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>Registros (${history.length})</strong>
+          <button style="flex:0;padding:6px 10px;font-size:12px;color:#FCA5A5" onclick="clearHist()">Limpiar</button>
+        </div>
+        ${history.map((h) => {
+          const tags = Object.entries(h.counts || {}).map(([k, n]) => `${ANIMALS[k].emoji} ${n}`).join(' · ');
+          return `<div class="hist-item">
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#9CA3AF"><strong>${h.mode}</strong><span>${h.time}</span></div>
+            <div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:26px;font-weight:800;color:#10B981">${h.total}</span><span style="font-size:12px;color:#D1D5DB">${tags || 'Sin animales'}</span></div>
+          </div>`;
+        }).join('')}
+      `;
+    }
+
+    window.clearHist = () => {
+      history = [];
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      updateHistBadge();
+      renderHistory();
+    };
+
+    window.togglePause = () => {
+      paused = !paused;
+      document.getElementById('liveDot').classList.toggle('paused', paused);
+      document.getElementById('liveText').textContent = paused ? 'PAUSADO' : 'EN VIVO';
+      document.getElementById('pauseBtn').textContent = paused ? '▶ Reanudar' : '⏸ Pausar';
+    };
+
+    window.flipCam = () => {
+      facing = facing === 'environment' ? 'user' : 'environment';
+      startCamera();
+    };
+
+    window.setMode = (next) => {
+      mode = next;
+      stopLoops();
+      clearOverlay();
+      document.querySelectorAll('nav button').forEach((b) => b.classList.remove('active'));
+      document.getElementById('tab-' + next).classList.add('active');
+
+      const isHist = next === 'history';
+      document.getElementById('mediaSection').classList.toggle('hidden', isHist);
+      document.getElementById('controlsRow').classList.toggle('hidden', isHist);
+      document.getElementById('filterCard').classList.toggle('hidden', isHist);
+      document.getElementById('summaryCard').classList.toggle('hidden', isHist);
+      document.getElementById('videoStats').classList.add('hidden');
+      document.getElementById('historySection').classList.toggle('hidden', !isHist);
+
+      camVideo.classList.add('hidden');
+      photoImg.classList.add('hidden');
+      fileVideo.classList.add('hidden');
+      liveHud.classList.add('hidden');
+
+      if (isHist) { renderHistory(); return; }
+
+      if (next === 'live') {
+        document.getElementById('controlsRow').innerHTML = `
+          <button id="pauseBtn" onclick="togglePause()">⏸ Pausar</button>
+          <button class="primary" onclick="flipCam()">🔄 Voltear cámara</button>
+        `;
+        if (model) startCamera();
+      } else if (next === 'photo') {
+        placeholder.classList.remove('hidden');
+        document.getElementById('phTitle').textContent = 'Sube o toma una foto';
+        document.getElementById('phSub').textContent = 'La IA contará los animales al instante.';
+        document.getElementById('controlsRow').innerHTML = `
+          <label class="file-btn primary">🖼️ Elegir foto<input type="file" accept="image/*" style="display:none" onchange="onPhotoPicked(event)"></label>
+          <label class="file-btn">📸 Tomar foto<input type="file" accept="image/*" capture="environment" style="display:none" onchange="onPhotoPicked(event)"></label>
+        `;
+      } else if (next === 'video') {
+        placeholder.classList.remove('hidden');
+        document.getElementById('phTitle').textContent = 'Selecciona un video';
+        document.getElementById('phSub').textContent = 'Detecta en vivo al reproducir o pulsa Analizar completo.';
+        renderVideoControls(false);
+      }
+    };
+
+    renderSpeciesFilters();
+    updateHistBadge();
+
+    cocoSsd.load({ base: 'lite_mobilenet_v2' }).then((m) => {
+      model = m;
+      statusPill.textContent = 'IA Lista';
+      statusPill.classList.add('ready');
+      setMode('live');
+    }).catch((err) => {
+      statusPill.textContent = 'Error IA';
+      statusPill.classList.add('error');
+      document.getElementById('phTitle').textContent = 'No se pudo cargar el modelo de IA';
+      document.getElementById('phSub').textContent = err.message || 'Revisa tu conexión a internet.';
+    });
+  </script>
+</body>
+</html>
